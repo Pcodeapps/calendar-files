@@ -1,0 +1,31 @@
+name: Unzip uploads
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'upload/**'
+
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip
+        run: |
+          shopt -s nullglob
+          zips=(upload/*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then echo "zip نبود"; exit 0; fi
+          for z in "${zips[@]}"; do
+            echo "باز کردن $z"
+            unzip -o -q "$z" -d .
+            rm -f "$z"
+          done
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "unzip upload [skip ci]" || exit 0
+          git push
