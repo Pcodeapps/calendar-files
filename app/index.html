@@ -12,8 +12,64 @@
 /* ===== به‌روزرسانی از راه دور (فقط نسخهٔ عمومی، فقط داخل اپ) =====
    APP_VERSION را هر بار که فایل جدید روی سرور می‌گذاریم یکی بالا می‌بریم. */
 var OTA_ON = true;
-var FILES_BASE = 'https://raw.githubusercontent.com/parsagames/calendar-files/main/app/';   /* محل فایل‌های سنگین (به‌روزرسانی، اعلان، مفاتیح) */
-var APP_VERSION = 123;
+var FILES_BASE = 'https://raw.githubusercontent.com/Pcode/calendar-files/main/app/';   /* محل فایل‌های سنگین (به‌روزرسانی، اعلان، مفاتیح) */
+/* ===== ذخیرهٔ داده‌ها (جلسات، هیئت‌ها، مناسبت‌ها، تاریخ قمری) روی گیت‌هاب: ریپوی Pcode/calendar-files، پوشهٔ data ===== */
+var GH_OWNER = 'Pcode', GH_REPO = 'calendar-files', GH_BRANCH = 'main', GH_DIR = 'data/';
+window.GHDATA = (function(){
+  var RAW = 'https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + GH_BRANCH + '/' + GH_DIR;
+  var API = 'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + GH_DIR;
+  var recent = {};   /* آخرین متنِ نوشته‌شده؛ تا ۶ دقیقه به‌جای نسخهٔ قدیمیِ کش‌شدهٔ گیت‌هاب خوانده می‌شود */
+  function tok(){ try{ return localStorage.getItem('gh_token') || ''; }catch(e){ return ''; } }
+  function mkErr(status, msg){ var e = new Error(msg || ('http ' + status)); e.status = status; return e; }
+  function read(key){
+    var r = recent[key];
+    if(r && Date.now() - r.t < 6 * 60 * 1000) return Promise.resolve(r.text);
+    var t = tok(), p;
+    if(t) p = fetch(API + key + '.json?ref=' + GH_BRANCH, { headers: { 'Authorization': 'Bearer ' + t, 'Accept': 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28' }, cache: 'no-cache' });
+    else  p = fetch(RAW + key + '.json', { cache: 'no-cache' });
+    return p.then(function(res){
+      if(res.status === 404) return null;
+      if(!res.ok) throw mkErr(res.status);
+      return res.text();
+    });
+  }
+  function b64(text){
+    var bytes = new TextEncoder().encode(text), bin = '', n = 0x8000;
+    for(var i = 0; i < bytes.length; i += n) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + n));
+    return btoa(bin);
+  }
+  function write(key, text, retry){
+    var t = tok();
+    if(!t) return Promise.reject(mkErr('notoken', 'ابتدا توکن گیت‌هاب را وارد کن'));
+    var H = { 'Authorization': 'Bearer ' + t, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    return fetch(API + key + '.json?ref=' + GH_BRANCH, { headers: H, cache: 'no-store' }).then(function(res){
+      if(res.status === 404) return null;
+      if(!res.ok) throw mkErr(res.status);
+      return res.json().then(function(j){ return j && j.sha; });
+    }).then(function(sha){
+      var body = { message: 'update ' + key, content: b64(text), branch: GH_BRANCH };
+      if(sha) body.sha = sha;
+      var H2 = {}; for(var k in H) H2[k] = H[k]; H2['Content-Type'] = 'application/json';
+      return fetch(API + key + '.json', { method: 'PUT', headers: H2, body: JSON.stringify(body) });
+    }).then(function(res){
+      if(res.status === 409 && !retry) return write(key, text, true);
+      if(!res.ok) throw mkErr(res.status);
+      recent[key] = { text: text, t: Date.now() };
+    });
+  }
+  function describe(err){
+    var st = err && err.status;
+    if(st === 'notoken') return 'ابتدا توکن گیت‌هاب را در ادمین وارد کن';
+    if(st === 401) return 'توکن گیت‌هاب نامعتبر یا منقضی شده است (۴۰۱)';
+    if(st === 403) return 'توکن گیت‌هاب دسترسی نوشتن ندارد یا محدودیت درخواست پر شده (۴۰۳)';
+    if(st === 404) return 'ریپوی calendar-files پیدا نشد یا توکن به آن دسترسی ندارد (۴۰۴)';
+    if(st === 422) return 'گیت‌هاب فایل را نپذیرفت (۴۲۲)';
+    if(st) return 'خطای گیت‌هاب (' + st + ')';
+    return 'اتصال اینترنت یا گیت‌هاب در دسترسی نیست';
+  }
+  return { read: read, write: write, describe: describe, hasToken: function(){ return !!tok(); } };
+})();
+var APP_VERSION = 125;
 (function(){
   try{
     if(!OTA_ON) return;
@@ -47,6 +103,7 @@ var APP_VERSION = 123;
 })();
 </script>
 <script src="supabase-config.js"></script>
+<script>window.SUPABASE_URL='https://bolftqdsooljeidsmwzl.supabase.co';window.SUPABASE_KEY='sb_publishable_pudyKovwPL7koVl2QCbNDA_Av_ADyJ1';</script>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&family=Noto+Naskh+Arabic:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
@@ -3380,21 +3437,14 @@ var APP_VERSION = 123;
   function occSbBase(){ return String(window.SUPABASE_URL || '').replace(/\/+$/, '') + '/rest/v1/kv'; }
   function occReady(){ return /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(String(window.SUPABASE_URL || '')) && String(window.SUPABASE_KEY || '').length > 20; }
   function occFetch(){
-    if(!occReady()) return Promise.reject(new Error('config'));
-    return fetch(occSbBase() + '?select=value&key=eq.' + OCC_KEY, { headers: occSbHeaders(), cache: 'no-store' })
-      .then(function(r){ if(!r.ok) throw new Error('http ' + r.status); return r.json(); })
-      .then(function(rows){
-        if(!rows || !rows.length) return [];
-        let v = rows[0].value;
-        if(typeof v === 'string'){ try{ v = JSON.parse(v); }catch(e){ v = {}; } }
-        return occClean(v && v.items);
-      });
+    return GHDATA.read(OCC_KEY).then(function(text){
+      if(text === null) return [];
+      let v; try{ v = JSON.parse(text); }catch(e){ v = {}; }
+      return occClean(v && v.items);
+    });
   }
   function occPut(items){
-    const h = occSbHeaders(); h['Prefer'] = 'resolution=merge-duplicates,return=minimal';
-    return fetch(occSbBase() + '?on_conflict=key', { method: 'POST', headers: h,
-      body: JSON.stringify([{ key: OCC_KEY, value: JSON.stringify({ v: 1, items: items }), updated_at: new Date().toISOString() }]) })
-      .then(function(r){ if(!r.ok) throw new Error('http ' + r.status); });
+    return GHDATA.write(OCC_KEY, JSON.stringify({ v: 1, items: items }));
   }
   function occApply(items){
     const before = JSON.stringify(customOcc), after = JSON.stringify(items);
@@ -3415,15 +3465,11 @@ var APP_VERSION = 123;
   /* ================= اصلاح تاریخ قمری از سرور (kv: hijri_fix) ================= */
   const HFIX_KEY = 'hijri_fix';
   function hfixFetch(){
-    if(!occReady()) return Promise.reject(new Error('config'));
-    return fetch(occSbBase() + '?select=value&key=eq.' + HFIX_KEY, { headers: occSbHeaders(), cache: 'no-store' })
-      .then(function(r){ if(!r.ok) throw new Error('http ' + r.status); return r.json(); })
-      .then(function(rows){
-        if(!rows || !rows.length) return [];
-        let v = rows[0].value;
-        if(typeof v === 'string'){ try{ v = JSON.parse(v); }catch(e){ v = null; } }
-        return hfixClean(v);
-      });
+    return GHDATA.read(HFIX_KEY).then(function(text){
+      if(text === null) return [];
+      let v; try{ v = JSON.parse(text); }catch(e){ v = null; }
+      return hfixClean(v);
+    });
   }
   function hfixApply(list){
     const before = JSON.stringify(_hFixes), after = JSON.stringify(list);
@@ -7891,11 +7937,13 @@ window.appAlert = function(msg){
       else if(a.icon){ var ic = document.createElement('div'); ic.textContent = a.icon; ic.style.cssText = 'font-size:44px;line-height:1.2;margin-bottom:6px;'; c.appendChild(ic); }
       if(a.title){ var t = document.createElement('div'); t.textContent = a.title; t.style.cssText = 'font-size:20px;font-weight:800;color:var(--gold);line-height:1.8;margin-top:' + (a.logo ? '12' : '0') + 'px;margin-bottom:4px;'; c.appendChild(t); }
       var dv = document.createElement('div'); dv.textContent = '\u2756  \u2756  \u2756'; dv.style.cssText = 'color:var(--gold);opacity:.8;font-size:13px;letter-spacing:4px;margin:2px 0 12px;'; c.appendChild(dv);
-      if(a.items && a.items.length){
+      if((a.items && a.items.length) || (a.buttons && a.buttons.length)){
+        if(a.items && a.items.length){
         if(a.listTitle){ var lt = document.createElement('div'); lt.textContent = a.listTitle; lt.style.cssText = 'font-size:15.5px;font-weight:700;color:var(--text);text-align:right;margin-bottom:6px;'; c.appendChild(lt); }
         var lb = document.createElement('div'); lb.style.cssText = 'text-align:right;font-size:15.5px;line-height:2.2;color:var(--text);background:var(--card-2);border:1px solid var(--line);border-radius:14px;padding:8px 16px;';
         a.items.forEach(function(s){ var li = document.createElement('div'); li.textContent = '\u2022 ' + s; lb.appendChild(li); });
         c.appendChild(lb);
+        }
         if(a.note){
           var nt = document.createElement('div'); nt.style.cssText = 'font-size:14.5px;line-height:2;color:var(--text);margin:14px 0 10px;';
           String(a.note).split(/(بازار|مایکت)/).forEach(function(part){
